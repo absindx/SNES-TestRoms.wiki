@@ -37,16 +37,16 @@ LDX   $002000 ; (read unmapped region) X <= $BB
 
 ### Write (ラッチ更新)  
 
-| CPU  | Write address    | Note                                                        |
-|:----:|------------------|-------------------------------------------------------------|
-| SNES | $00-3F:6000-7FFF |                                                             |
-| SNES | $40-4F:0000-FFFF |                                                             |
-| SA-1 | $00-3F:6000-7FFF |                                                             |
-| SA-1 | $40-5F:0000-FFFF |                                                             |
-| SA-1 | $60-7F:0000-FFFF | 書き込んだ値 AND `$0F` ( `$223F BBF.SEL42 = 0` )            |
+| CPU  | Write address    | Update history      | Note                                                                                                                  |
+|:----:|------------------|---------------------|-----------------------------------------------------------------------------------------------------------------------|
+| SNES | $00-3F:6000-7FFF | No                  |                                                                                                                       |
+| SNES | $40-4F:0000-FFFF | No                  |                                                                                                                       |
+| SA-1 | $00-3F:6000-7FFF | Yes                 |                                                                                                                       |
+| SA-1 | $40-5F:0000-FFFF | Yes                 |                                                                                                                       |
+| SA-1 | $60-7F:0000-FFFF | Yes                 | `$223F BBF.SEL42 = 0` の場合: 書き込んだ値 AND `$0F` <br> `$223F BBF.SEL42 = 1` の場合: 書き込んだ値 AND `$03`        |
 
 上記の表のとおり、BW-RAMの領域へ書き込むと更新されます。  
-Bitmap領域では「書き込んだ値 AND `$0F`」されていることから、BW-RAMのアクセス用と推測されます。  
+Bitmap領域では「書き込んだ値 AND `$0F or $03`」されていることから、BW-RAMのアクセス用と推測されます。  
 
 ### Read  
 
@@ -79,13 +79,20 @@ Bitmap領域では「書き込んだ値 AND `$0F`」されていることから�
 （上記表の「BW-RAMなしボード」はこのボードを指します。）  
 
 
-## ラッチレジスタの挙動  
+## 動作原理  
 
-ラッチレジスタは16ビットと推測しています。  
-8bit * 2のFIFOキューのような動作をします。  
+BW-RAM OpenbusはBW-RAMデータバスの内容を返しています。  
+BW-RAMが搭載されているボードとないボードでは、動作原理や挙動が異なります。  
 
-1回目書き込みと2回目書き込みで異なるBW-RAM __実効アドレス__ に書き込むと、
-BW-RAM Openbusは1回目の書き込み値を返します。  
+### BW-RAMありボード  
+
+BW-RAMは独立したアドレスバスとデータバスを持っており、書き込み時以外は常に読み出し状態になっています。 (`/CE1=0, /OE=0, /WE=1, CE2=0`)  
+BW-RAMへの書き込み後、アドレスバスは2回前に書き込んだアドレスに設定されており、BW-RAMからこのアドレスの値がデータバスに出力されます。
+
+8bit * 2のFIFOキューのような動作をしますが、同じ実効アドレスへ書き込むとアドレスバスは2回前の状態でもBW-RAMの同じアドレスを参照するため直近で書き込んだ値を返却します。  
+**なぜ2回前のアドレスなのかは不明。要調査。**  
+
+また、SNES CPUからの書き込みでは書き込み履歴は更新されないようです。  
 
 ```asm
 ; SA-1 CPU
@@ -93,27 +100,30 @@ BW-RAM Openbusは1回目の書き込み値を返します。
 ; * The exact internal operation is unknown.
 
 LDA.b #$AA
-STA   $400000 ; BW-RAM Openbus = (BW-RAM Openbus << 8) | value
-              ;                = $xxAA
-LDX   $000800 ; X              = BW-RAM Openbus >> 8
-              ;                = $xx
+STA   $400000 ; BW-RAM write history = [$400000, $xxxxxx]
 
 LDA.b #$BB
-STA   $400001 ; BW-RAM Openbus = (BW-RAM Openbus << 8) | value
-              ;                = $AABB
-LDX   $000800 ; X              = BW-RAM Openbus >> 8
-              ;                = $BB
+STA   $400001 ; BW-RAM write history = [$400001, $400000]
+LDX   $000800 ; X register           = BW-RAM[history[1]]
+              ;                      = $AA
 
 LDA.b #$CC
-STA   $400002 ; BW-RAM Openbus = (BW-RAM Openbus << 8) | value
-              ;                = $BBCC
-LDX   $000800 ; X              = BW-RAM Openbus >> 8
-              ;                = $CC
+STA   $400002 ; BW-RAM write history = [$400002, $400001]
+LDX   $000800 ; X register           = BW-RAM[history[1]]
+              ;                      = $BB
+
+LDA.b #$DD
+STA   $440002 ; BW-RAM write history = [$400002, $400002] // referencing the same effective address
+LDX   $000800 ; X register           = BW-RAM[history[1]]
+              ;                      = $DD
 ```
 
-1回目書き込みと2回目書き込みで同じBW-RAM __実効アドレス__ に書き込むと、
-BW-RAM Openbusは2回目の書き込み値を返します。  
-（詳細不明。2回書き込みがおこなわれている？どこかのバスに残った値を再度ラッチしている？）  
+### BW-RAMなしボード  
+
+BW-RAMが存在しないため、読み出しに対して応答するデバイスがありません。  
+BW-RAMデータバスに浮いている値（SA-1が直近でBW-RAMへ書き込もうとした値）を読み出して、返却します。  
+
+SNESオープンバスの挙動と似ています。  
 
 ```asm
 ; SA-1 CPU
@@ -121,26 +131,27 @@ BW-RAM Openbusは2回目の書き込み値を返します。
 ; * The exact internal operation is unknown.
 
 LDA.b #$AA
-STA   $400000 ; BW-RAM Openbus = (value << 8) | value
-              ;                = $AAAA
-LDX   $000800 ; X              = BW-RAM Openbus >> 8
+STA   $400000 ; BW-RAM databus = $AA
+LDX   $000800 ; X register     = BW-RAM databus
               ;                = $AA
 
 LDA.b #$BB
-STA   $400000 ; BW-RAM Openbus = (value << 8) | value
-              ;                = $BBBB
-LDX   $000800 ; X              = BW-RAM Openbus >> 8
+STA   $400001 ; BW-RAM databus = $BB
+LDX   $000800 ; X register     = BW-RAM databus
               ;                = $BB
 
 LDA.b #$CC
-STA   $400000 ; BW-RAM Openbus = (value << 8) | value
-              ;                = $CCCC
-LDX   $000800 ; X              = BW-RAM Openbus >> 8
+STA   $400002 ; BW-RAM databus = $CC
+LDX   $000800 ; X register     = BW-RAM databus
               ;                = $CC
+
+LDA.b #$DD
+STA   $440002 ; BW-RAM databus = $DD
+LDX   $000800 ; X register     = BW-RAM databus
+              ;                = $DD
 ```
 
-BW-RAMなしボードも2つ目のコード例と同じように、書き込み後即時その値を返します。  
-（実質的な実効アドレスが同じため？）  
+詳細な時間は未計測ですが、0.5秒程度でデータバス値の減衰が始まりました。  
 
 
 ## TODO  
