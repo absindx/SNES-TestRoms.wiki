@@ -118,6 +118,8 @@ LDX   $000800 ; X register           = BW-RAM[history[1]]
               ;                      = $DD
 ```
 
+<img alt="Waveform" src="https://github.com/user-attachments/assets/257781a3-2bd3-4306-a158-46e2d11573c3" />
+
 ### BW-RAMなしボード  
 
 BW-RAMが存在しないため、読み出しに対して応答するデバイスがありません。  
