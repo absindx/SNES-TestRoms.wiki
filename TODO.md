@@ -1,9 +1,3 @@
-## MMIO  
-
-* PPU multiplier  
-	* ウェイトなしで結果を読み取ることができるくらい高速だが、
-	  「W→R」メモリアクセスをする命令（ `$FC JSR(abs, X)` とか）で結果レジスタを即読み込むと計算途中が見れないか？  
-
 ## SA-1  
 
 ### SA1RamProtectionTest  
@@ -25,14 +19,12 @@ TestID は 222/255 まで使用済み、件数が増える場合は別テスト�
 	* SA1RebootTest にて `$0134 → $0131` のスタックプッシュが発生している  
 	* 「再起動前SP = BW-RAM 領域」でリセット時の書き込み内容取得できるか？  
 	  BW-RAMプロテクションがリセットされたり「SP上位バイト=$01」 が最初に行われると観測不可  
+	* [Internals of BRK/IRQ/NMI/RESET on a MOS 6502 – pagetable.com](https://www.pagetable.com/?p=410)  
+	  こちらの記事と同じであれば書き込みは発生しない？  
 
 ### Openbus  
 
 * ラッチ更新  
-	* 2回書き込み  
-	* 2回読み込み  
-	* 奇数アドレス  
-	* メモリプロテクション  
 	* DMA  
 	* Reboot, Stop, Ready  
 * MMIO  
@@ -41,7 +33,10 @@ TestID は 222/255 まで使用済み、件数が増える場合は別テスト�
 	* SA-1 書き込み → SNES 読み込み  
 	* SNES 書き込み → SA-1 読み込み  
 * 減衰  
-* ドキュメント化  
+* アクセス速度  
+	* `$223F BBF.SEL42 = 0`
+	* `$223F BBF.SEL42 = 1`
+* [ドキュメント化](https://github.com/absindx/SNES-TestRoms/wiki/SA%E2%80%901-BW%E2%80%90RAM-Openbus)  
 
 ### Misc  
 
@@ -52,6 +47,5 @@ TestID は 222/255 まで使用済み、件数が増える場合は別テスト�
 
 ### Hardware  
 
-* I-RAM, BW-RAM 両方バックアップ  
-* `SHVC-1L0B-01` （BW-RAM なし基板）にSRAMを増設  
+* `SHVC-1L5B-20` （BW-RAMあり基板）のI-RAMバックアップを有効化  
 * RAM実行中にROMを切断（オープン）  
